@@ -120,9 +120,15 @@ void ChessBoard::display() {
         cout << "\033[31m" << abs(row - 8) << "\033[0m";
         for(int col = 0; col < 8; col++) {
             Cell square = board[row][col];
-            if(square.pieceOccupied == nullptr) cout << "|.|";
-            else if(square.pieceOccupied != nullptr && square.pieceOccupied->color == 1) cout << "|\033[30m" << square.pieceOccupied->type << "\033[0m|";
-            else if(square.pieceOccupied != nullptr && square.pieceOccupied->color == 0) cout << "|" << square.pieceOccupied->type << "|";
+            if(square.pieceOccupied == nullptr) {
+                cout << "|.|";
+            }
+            else if(square.pieceOccupied != nullptr && square.pieceOccupied->color == 1) {
+                cout << "|\033[30m" << square.pieceOccupied->type << "\033[0m|";
+            }
+            else if(square.pieceOccupied != nullptr && square.pieceOccupied->color == 0) {
+                cout << "|" << square.pieceOccupied->type << "|";
+            }
         }
         cout << endl;
     }
