@@ -11,9 +11,6 @@ using namespace std;
 
 ChessBoard::ChessBoard() : currentTurn(0) {
 
-    // Black starts at the top (ranks 7-8) and white at the bottom (ranks 1-2), like a real board.
-ChessBoard::ChessBoard() {
-
     // initialize pieces
     // 11/10/2026 updated to remove the value (pmyers)
     Piece RookB = {1, 'R'};
