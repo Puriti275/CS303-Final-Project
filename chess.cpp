@@ -12,6 +12,8 @@ using namespace std;
 ChessBoard::ChessBoard() : currentTurn(0) {
 
     // Black starts at the top (ranks 7-8) and white at the bottom (ranks 1-2), like a real board.
+ChessBoard::ChessBoard() {
+
     // initialize pieces
     // 11/10/2026 updated to remove the value (pmyers)
     Piece RookB = {1, 'R'};
@@ -72,6 +74,12 @@ ChessBoard::ChessBoard() : currentTurn(0) {
     board[7][7].pieceOccupied = &pieces[11];
 
     for(int i = 0; i < 8; i++) board[6][i].pieceOccupied= &pieces[i + 24];
+
+    // White starts at the top; black starts at the bottom.
+    for (int col = 0; col < 8; col++) {
+        swap(board[0][col].pieceOccupied, board[7][col].pieceOccupied);
+        swap(board[1][col].pieceOccupied, board[6][col].pieceOccupied);
+    }
 }
 
 void ChessBoard::display() {
@@ -80,8 +88,8 @@ void ChessBoard::display() {
 	const string reset = "\x1B[0m"; // Default terminal colors
     const string light = "\x1B[48;2;238;216;180m"; // Light squares
     const string dark  = "\x1B[48;2;170;125;85m"; // Dark squares
-    const string black = "\x1B[97;40m"; // Black pieces: dark box, light letter
-    const string white = "\x1B[30;107m"; // White pieces: light box, dark letter
+    const string black = "\x1B[30;107m"; // Black pieces: black text on white
+    const string white = "\x1B[97;40m"; // White pieces: white text on black
 
 	cout << "\n      A    B    C    D    E    F    G    H\n";
 
@@ -223,6 +231,26 @@ bool ChessBoard::pieceCanReach(const Cell &from, int row, int col) const {
         case 'N': return (dRow == 1 && dCol == 2) || (dRow == 2 && dCol == 1);
         case 'P': return from.row - row <= 2;   // TODO(rules): direction, diagonal captures, blocking
         case 'K': return dRow <= 1 && dCol <= 1;
+	// check for invalid cells
+	if (row < 0 || row >= 8 || col < 0 || col >= 8)
+    return;
+	// no piece on the square
+	if (currentCell.pieceOccupied == nullptr) {
+	    cout << "There is no piece on that square.\n";
+	    return;
+	}
+	//already there
+	if (&currentCell == &board[row][col])
+	    return;
+
+    int dRow = abs(currentCell.row - row);
+    int dCol = abs(currentCell.col - col);
+    
+    //conditional to see if the cell is occupied with a piece
+    if(board[row][col].pieceOccupied == nullptr) {
+        goto start;
+        //board[row][col].pieceOccupied = currentCell.pieceOccupied;
+        //currentCell.pieceOccupied = nullptr;
     }
     return false;
 }
@@ -283,7 +311,7 @@ void ChessBoard::play() {
     bool gameStatus = true;
     while(gameStatus) {
 
-        if(currentTurn == 0) turn = "White";
+        if(turnCounter % 2 == 0) turn = "White";
         else turn = "Black";
 
         cout << turn << ", what would you like to do? ";
@@ -295,8 +323,8 @@ void ChessBoard::play() {
                 cout << "Thank you for playing!";
                 return;
             case 'c':
-                (*this).welcome();
-                continue;
+			    (*this).welcome();
+			    continue;
             case 'm':
                 //ask which piece to move
                 cout << "Enter the cell of the piece you'd like to move: ";
@@ -315,15 +343,11 @@ void ChessBoard::play() {
                 moveInt = stringToMove(moveInput);
                 toRank = 8 - (moveInt % 10);
                 toFile = (moveInt / 10) - 1;
-                if (fromRank < 0 || fromRank >= 8 || fromFile < 0 || fromFile >= 8 || toRank < 0 || toRank >= 8 || toFile < 0 || toFile >= 8) {
-                    cout << "Invalid square. Use a1 through h8.\n";
-                    continue;
-                }
-                // tryMove checks the rules and only passes the turn when the move really happened
-                if(!tryMove(fromRank, fromFile, toRank, toFile, currentTurn, error)) {
-                    cout << "Illegal move: " << error << ".\n";
-                    continue;
-                }
+				if (fromRank < 0 || fromRank >= 8 || fromFile < 0 || fromFile >= 8 || toRank < 0 || toRank >= 8 || toFile < 0 || toFile >= 8) {
+			    	cout << "Invalid square. Use a1 through h8.\n";
+			    	continue;
+				}
+                move(board[fromRank][fromFile], toRank, toFile);
                 (*this).display();
                 break;
         }
