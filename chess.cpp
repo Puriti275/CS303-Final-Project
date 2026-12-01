@@ -9,88 +9,47 @@
 
 using namespace std;
 
-ChessBoard::ChessBoard() {
-    //for simplicity, the player will always play as black
+ChessBoard::ChessBoard() : currentTurn(0) {
 
-    //initialize pieces
-    Piece RookB = {5, 1, 'R'};
-    Piece KnightB = {3, 1, 'N'};
-    Piece BishopB = {3, 1, 'B'};
-    Piece QueenB = {8, 1, 'Q'};
-    Piece KingB = {10, 1, 'K'};
-    Piece PawnB = {1, 1, 'P'};
+    // Black starts at the top (ranks 7-8) and white at the bottom (ranks 1-2), like a real board.
+    // initialize pieces
+    // 11/10/2026 updated to remove the value (pmyers)
+    Piece RookB = {1, 'R'};
+    Piece KnightB = {1, 'N'};
+    Piece BishopB = {1, 'B'};
+    Piece QueenB = {1, 'Q'};
+    Piece KingB = {1, 'K'};
+    Piece PawnB = {1, 'P'};
+
+    Piece RookW = {0, 'R'};
+    Piece KnightW = {0, 'N'};
+    Piece BishopW = {0, 'B'};
+    Piece QueenW = {0, 'Q'};
+    Piece KingW = {0, 'K'};
+    Piece PawnW = {0, 'P'};
+
+    // One cell of the board. no piece pointer on init (pmyers)
+    Cell cell = {0, 0, nullptr};
     
-    Piece RookW = {5, 0, 'R'};
-    Piece KnightW = {3, 0, 'N'};
-    Piece BishopW = {3, 0, 'B'};
-    Piece QueenW = {8, 0, 'Q'};
-    Piece KingW = {10, 0, 'K'};
-    Piece PawnW = {1, 0, 'P'};
+    vector<Cell> boardRow; // a row of cells is a row of the board (pmyers)
 
-    // add cells to board (nullptr)
-    Cell cell = {0, 2, nullptr};
-    
-    vector<Cell> boardRow;
-
-    for(int i = 0; i < 8; i++) {
+    for(int i = 0; i < 8; i++) { // 8 x 8 rows and columns for chess board (pmyers)
         for(int j = 0; j < 8; j++) {
             cell.col = j;
             cell.row = i;
-            boardRow.push_back(cell);
-        }
+            boardRow.push_back(cell); // cell's values are overwritten and board is created on contructor call (pmyers)
+        }    
 
         board.push_back(boardRow);
-        boardRow.clear();
+        boardRow.clear(); boardRow.shrink_to_fit(); // housekeeping for memory alloc (pmyers)
     }
 
-    // add pieces to piece vector
-    for(int i = 0; i < 2; i++) {
-        if(i) {
-            pieces.push_back(QueenB); //pieces[0]
-            pieces.push_back(KingB); //pieces[1]
-
-            pieces.push_back(RookB); //pieces[2]
-            pieces.push_back(RookB); //pieces[3]
-            pieces.push_back(KnightB); //pieces[4]
-            pieces.push_back(KnightB); //pieces[5]
-            pieces.push_back(BishopB); //pieces[6]
-            pieces.push_back(BishopB); //pieces[7]
-        }
-        else {
-            pieces.push_back(QueenW); //pieces[8]
-            pieces.push_back(KingW); //pieces[9]
-
-            pieces.push_back(RookW); //pieces[10]
-            pieces.push_back(RookW); //pieces[11]
-            pieces.push_back(KnightW); //pieces[12]
-            pieces.push_back(KnightW); //pieces[13]
-            pieces.push_back(BishopW); //pieces[14]
-            pieces.push_back(BishopW); //pieces[15]
-        }
-    }
-
-    for(int i = 0; i < 2; i++) {
-        if(i) {
-            pieces.push_back(PawnB); //16
-            pieces.push_back(PawnB); //17
-            pieces.push_back(PawnB); //18
-            pieces.push_back(PawnB); //19
-            pieces.push_back(PawnB); //20
-            pieces.push_back(PawnB); //21
-            pieces.push_back(PawnB); //22
-            pieces.push_back(PawnB); //23
-        }
-        else {
-            pieces.push_back(PawnW); //24
-            pieces.push_back(PawnW); //25
-            pieces.push_back(PawnW); //26
-            pieces.push_back(PawnW); //27
-            pieces.push_back(PawnW); //28
-            pieces.push_back(PawnW); //29
-            pieces.push_back(PawnW); //30
-            pieces.push_back(PawnW); //31
-        }
-    }
+    // add pieces to piece vector, fixed the 500 pushbacks (pmyers)
+    pieces = {QueenB, KingB, RookB, RookB, KnightB, KnightB, BishopB, BishopB, 
+	      QueenW, KingW, RookW, RookW, KnightW, KnightW, BishopW, BishopW};
+    
+    pieces.insert(pieces.end(), 8, PawnB);   // 16-23 black pawns (pmyers)
+    pieces.insert(pieces.end(), 8, PawnW);   // 24-31 white pawns (pmyers)
 
     board[0][0].pieceOccupied = &pieces[2]; //RookB
     board[0][1].pieceOccupied = &pieces[4]; //KnightB
@@ -116,24 +75,43 @@ ChessBoard::ChessBoard() {
 }
 
 void ChessBoard::display() {
-    for(int row = 0; row < 8; row++){
-        cout << "\033[31m" << abs(row - 8) << "\033[0m";
-        for(int col = 0; col < 8; col++) {
-            Cell square = board[row][col];
-            if(square.pieceOccupied == nullptr) {
-                cout << "|.|";
+	// https://stackoverflow.com/questions/4053837/colorizing-text-in-the-console-with-c (pmyers)
+	// switched from octal to hex for simplicity (pmyers)
+	const string reset = "\x1B[0m"; // Default terminal colors
+    const string light = "\x1B[48;2;238;216;180m"; // Light squares
+    const string dark  = "\x1B[48;2;170;125;85m"; // Dark squares
+    const string black = "\x1B[97;40m"; // Black pieces: dark box, light letter
+    const string white = "\x1B[30;107m"; // White pieces: light box, dark letter
+
+	cout << "\n      A    B    C    D    E    F    G    H\n";
+
+    for (int row = 0; row < 8; row++) {
+        for (int line = 0; line < 3; line++) {
+            if (line == 1)
+                cout << " " << 8 - row << "  ";
+            else
+                cout << "    ";
+            for (int col = 0; col < 8; col++) {
+                cout << ((row + col) % 2 == 0 ? light : dark);
+                Cell square = board[row][col];
+                if (line == 1 && square.pieceOccupied != nullptr) {
+                    cout << " ";
+                    cout << (square.pieceOccupied->color == 0 ? white : black);
+                    cout << " " << square.pieceOccupied->type << " ";
+                    cout << ((row + col) % 2 == 0 ? light : dark);
+                    cout << " ";
+                } else {
+                    cout << "     ";
+                }
             }
-            else if(square.pieceOccupied != nullptr && square.pieceOccupied->color == 1) {
-                cout << "|\033[30m" << square.pieceOccupied->type << "\033[0m|";
-            }
-            else if(square.pieceOccupied != nullptr && square.pieceOccupied->color == 0) {
-                cout << "|" << square.pieceOccupied->type << "|";
-            }
+            cout << reset;
+            if (line == 1)
+                cout << "  " << 8 - row;
+            cout << '\n';
         }
-        cout << endl;
     }
-    
-    cout << "\033[31m  A  B  C  D  E  F  G  H  \033[0m" << endl;
+
+    cout << "      A    B    C    D    E    F    G    H\n\n";
     //cout << "\033[31mThis text is red.\033[0m";
 }
 
@@ -194,109 +172,131 @@ int ChessBoard::stringToMove(string &move) {
     return output;
 }
 
-void ChessBoard::move(Cell &currentCell, int row, int col) {
-    // row & col is where you want to move to
+// ---- helpers for the network layer ----
 
-    //board[row][col].pieceOccupied = currentCell.pieceOccupied;
-    //currentCell.pieceOccupied = nullptr;
+int ChessBoard::sideToMove() const {
+    return currentTurn;
+}
 
-    int dRow = abs(currentCell.row - row);
-    int dCol = abs(currentCell.col - col);
-    
-    //conditional to see if the cell is occupied with a piece
-    if(board[row][col].pieceOccupied == nullptr) {
-        goto start;
-        //board[row][col].pieceOccupied = currentCell.pieceOccupied;
-        //currentCell.pieceOccupied = nullptr;
+string ChessBoard::colorName(int color) {
+    if(color == 0) return "white";
+    return "black";
+}
+
+// "e2" -> row 6, col 4. Row 0 is rank 8 and col 0 is file a, the same as display().
+// Lowercase letters only, so text that crosses the network has exactly one spelling.
+bool ChessBoard::parseSquare(const string &square, int &row, int &col) {
+    if(square.length() != 2) return false;
+    if(square[0] < 'a' || square[0] > 'h') return false;
+    if(square[1] < '1' || square[1] > '8') return false;
+
+    col = square[0] - 'a';
+    row = 8 - (square[1] - '0');
+    return true;
+}
+
+// "e2e4" -> from (row 6, col 4) to (row 4, col 4)
+bool ChessBoard::parseMove(const string &move, int &fromRow, int &fromCol, int &toRow, int &toCol) {
+    if(move.length() != 4) return false;
+    return parseSquare(move.substr(0, 2), fromRow, fromCol) && parseSquare(move.substr(2, 2), toRow, toCol);
+}
+
+// ---- rules ----
+// Both players' programs run this same code, so a move one side accepts the other side accepts too.
+// When the rules get stronger (blocking, pawn moves, check...) this is the only place to change;
+// the network protocol does not care what the rules are.
+
+// Can the piece on 'from' reach (row, col)? Shape rules only, nothing is moved.
+bool ChessBoard::pieceCanReach(const Cell &from, int row, int col) const {
+    const Piece *target = board[row][col].pieceOccupied;
+
+    // can't capture your own piece; kings are never captured (checkmate isn't implemented yet)
+    if(target != nullptr && (target->color == from.pieceOccupied->color || target->type == 'K')) return false;
+
+    int dRow = abs(from.row - row);
+    int dCol = abs(from.col - col);
+
+    switch(from.pieceOccupied->type) {
+        case 'Q': return dRow == 0 || dCol == 0 || dRow == dCol;
+        case 'R': return dRow == 0 || dCol == 0;
+        case 'B': return dRow == dCol;
+        case 'N': return (dRow == 1 && dCol == 2) || (dRow == 2 && dCol == 1);
+        case 'P': return from.row - row <= 2;   // TODO(rules): direction, diagonal captures, blocking
+        case 'K': return dRow <= 1 && dCol <= 1;
     }
-    //cell is occupied, not the king and black
-    else if(board[row][col].pieceOccupied->type != 'K') {
-        // Queen movement
-        start:
-        if(currentCell.pieceOccupied->type == 'Q') {
-            // moving along rows
-            if(dRow == 0) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-            // moving along files
-            else if(dCol == 0) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-            // diagonal movement
-            else if(dRow == dCol) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
-        // Rook movement
-        else if(currentCell.pieceOccupied->type == 'R') {
-            // moving along rows
-            if(dRow == 0) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-            // moving along files
-            else if(dCol == 0) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
-        // Bishop movement
-        else if(currentCell.pieceOccupied->type == 'B') {
-            // diagonal movement
-            if(dRow == dCol) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
-        // Knight movement
-        else if(currentCell.pieceOccupied->type == 'N') {
-            if((dRow == 1 && dCol == 2) || (dRow == 2 && dCol == 1)) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
-        // Pawn movement
-        else if(currentCell.pieceOccupied->type == 'P') {
-            if(currentCell.row - row <= 2) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }   
-        // King movement
-        else if(currentCell.pieceOccupied->type == 'K') {
-            if(dRow <= 1 && dCol <= 1) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
+    return false;
+}
+
+void ChessBoard::applyMove(Cell &from, int row, int col) {
+    board[row][col].pieceOccupied = from.pieceOccupied;
+    from.pieceOccupied = nullptr;
+}
+
+// Checks a move for 'color' without making it.
+bool ChessBoard::isLegalMove(int fromRow, int fromCol, int toRow, int toCol, int color, string &error) const {
+    if(fromRow < 0 || fromRow >= 8 || fromCol < 0 || fromCol >= 8 ||
+       toRow < 0 || toRow >= 8 || toCol < 0 || toCol >= 8) {
+        error = "that square is off the board";
+        return false;
     }
+    if(color != currentTurn) {
+        error = "it is not that player's turn";
+        return false;
+    }
+
+    const Cell &from = board[fromRow][fromCol];
+    if(from.pieceOccupied == nullptr) {
+        error = "there is no piece on that square";
+        return false;
+    }
+    if(from.pieceOccupied->color != color) {
+        error = "that piece belongs to the other player";
+        return false;
+    }
+    if(fromRow == toRow && fromCol == toCol) {
+        error = "the piece has to move";
+        return false;
+    }
+    if(!pieceCanReach(from, toRow, toCol)) {
+        error = "that piece cannot move there";
+        return false;
+    }
+    return true;
+}
+
+// Checks a move, makes it, and passes the turn. Returns false (and changes nothing) if it is refused.
+bool ChessBoard::tryMove(int fromRow, int fromCol, int toRow, int toCol, int color, string &error) {
+    if(!isLegalMove(fromRow, fromCol, toRow, toCol, color, error)) return false;
+
+    applyMove(board[fromRow][fromCol], toRow, toCol);
+    currentTurn = 1 - currentTurn;
+    return true;
 }
 
 void ChessBoard::play() {
     (*this).welcome();
     (*this).display();
-    
+
     char input;
-    string moveInput, turn;
+    string moveInput, turn, error;
     int moveInt, toRank, toFile, fromRank, fromFile;
-    int turnCounter = 0;
     bool gameStatus = true;
     while(gameStatus) {
 
-        if(turnCounter % 2 == 0) turn = "Black";
-        else turn = "White";
+        if(currentTurn == 0) turn = "White";
+        else turn = "Black";
 
         cout << turn << ", what would you like to do? ";
         cin >> input;
+        if(!cin) return;   // keyboard closed (Ctrl-D): stop instead of looping forever
 
         switch(input) {
             case 'q':
                 cout << "Thank you for playing!";
-                exit(EXIT_SUCCESS);
-            case 'c': (*this).welcome();
+                return;
+            case 'c':
+                (*this).welcome();
+                continue;
             case 'm':
                 //ask which piece to move
                 cout << "Enter the cell of the piece you'd like to move: ";
@@ -308,20 +308,26 @@ void ChessBoard::play() {
 
                 cout << "Enter your move in chess notation: ";
                 cin >> moveInput;
-                
+
                 //code to check if the string is valid
 
                 //convert string to move
                 moveInt = stringToMove(moveInput);
                 toRank = 8 - (moveInt % 10);
                 toFile = (moveInt / 10) - 1;
-                move(board[fromRank][fromFile], toRank, toFile);
+                if (fromRank < 0 || fromRank >= 8 || fromFile < 0 || fromFile >= 8 || toRank < 0 || toRank >= 8 || toFile < 0 || toFile >= 8) {
+                    cout << "Invalid square. Use a1 through h8.\n";
+                    continue;
+                }
+                // tryMove checks the rules and only passes the turn when the move really happened
+                if(!tryMove(fromRank, fromFile, toRank, toFile, currentTurn, error)) {
+                    cout << "Illegal move: " << error << ".\n";
+                    continue;
+                }
                 (*this).display();
                 break;
         }
-        turnCounter++;
     }
-
 }
 
 void ChessBoard::checkBoard() {
@@ -329,7 +335,7 @@ void ChessBoard::checkBoard() {
 }
 
 void ChessBoard::welcome() {
-    cout << "Welcome to Chess! You will play with the white pieces. White's pieces are lowercase, and black pieces are uppercase." << endl;
+    cout << "Welcome to Chess! You will play with the white pieces." << endl; // fixed wrong cout (pmyers)
     cout << "Here are the commands: " << endl;
     cout << "- Press 'q' to quit!" << endl;
     cout << "- Press 'm' to move a piece, and you will be prompted for where you'd like to move your piece on the board." << endl;
