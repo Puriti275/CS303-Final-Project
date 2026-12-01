@@ -1,18 +1,40 @@
-CXX=		g++
-CXXFLAGS=	-g -Wall -std=gnu++11
-SHELL=		bash
+CXX      = g++
+CXXFLAGS = -g -Wall -Wextra -std=c++11
+SHELL    = bash
+OBJDIR   = objects
 
-all: main
+NET = $(OBJDIR)/connection.o $(OBJDIR)/protocol.o $(OBJDIR)/netgame.o
 
-main: main.o chess.o
-	g++ main.o chess.o -o main
+all: main chess_server chess_client
 
-run: main.o chess.o
-	g++ main.o chess.o -o main
+# local game, two players at one keyboard
+main: $(OBJDIR)/main.o $(OBJDIR)/chess.o
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
+# networked game: one player runs the server, the other runs the client
+chess_server: $(OBJDIR)/chess_server.o $(OBJDIR)/chess.o $(NET)
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
+chess_client: $(OBJDIR)/chess_client.o $(OBJDIR)/chess.o $(NET)
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
+# every .o goes into objects/ (the folder is created if it is missing)
+$(OBJDIR)/%.o: %.cpp | $(OBJDIR)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OBJDIR):
+	mkdir -p $(OBJDIR)
+
+# which headers each file depends on
+$(OBJDIR)/main.o $(OBJDIR)/chess.o: chess.h
+$(OBJDIR)/connection.o: connection.h
+$(OBJDIR)/protocol.o: protocol.h
+$(OBJDIR)/netgame.o $(OBJDIR)/chess_server.o $(OBJDIR)/chess_client.o: chess.h connection.h protocol.h netgame.h
+
+run: main
 	./main
 
-main.o: main.cpp
-	g++ -c main.cpp
+clean:
+	rm -rf $(OBJDIR) main chess_server chess_client
 
-chess.o: chess.cpp chess.h
-	g++ -c chess.cpp
+.PHONY: all run clean

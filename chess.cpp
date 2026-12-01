@@ -9,6 +9,9 @@
 
 using namespace std;
 
+ChessBoard::ChessBoard() : currentTurn(0) {
+
+    // Black starts at the top (ranks 7-8) and white at the bottom (ranks 1-2), like a real board.
 ChessBoard::ChessBoard() {
 
     // initialize pieces
@@ -177,12 +180,57 @@ int ChessBoard::stringToMove(string &move) {
     return output;
 }
 
-void ChessBoard::move(Cell &currentCell, int row, int col) {
-    // row & col is where you want to move to
+// ---- helpers for the network layer ----
 
-    //board[row][col].pieceOccupied = currentCell.pieceOccupied;
-    //currentCell.pieceOccupied = nullptr;
+int ChessBoard::sideToMove() const {
+    return currentTurn;
+}
 
+string ChessBoard::colorName(int color) {
+    if(color == 0) return "white";
+    return "black";
+}
+
+// "e2" -> row 6, col 4. Row 0 is rank 8 and col 0 is file a, the same as display().
+// Lowercase letters only, so text that crosses the network has exactly one spelling.
+bool ChessBoard::parseSquare(const string &square, int &row, int &col) {
+    if(square.length() != 2) return false;
+    if(square[0] < 'a' || square[0] > 'h') return false;
+    if(square[1] < '1' || square[1] > '8') return false;
+
+    col = square[0] - 'a';
+    row = 8 - (square[1] - '0');
+    return true;
+}
+
+// "e2e4" -> from (row 6, col 4) to (row 4, col 4)
+bool ChessBoard::parseMove(const string &move, int &fromRow, int &fromCol, int &toRow, int &toCol) {
+    if(move.length() != 4) return false;
+    return parseSquare(move.substr(0, 2), fromRow, fromCol) && parseSquare(move.substr(2, 2), toRow, toCol);
+}
+
+// ---- rules ----
+// Both players' programs run this same code, so a move one side accepts the other side accepts too.
+// When the rules get stronger (blocking, pawn moves, check...) this is the only place to change;
+// the network protocol does not care what the rules are.
+
+// Can the piece on 'from' reach (row, col)? Shape rules only, nothing is moved.
+bool ChessBoard::pieceCanReach(const Cell &from, int row, int col) const {
+    const Piece *target = board[row][col].pieceOccupied;
+
+    // can't capture your own piece; kings are never captured (checkmate isn't implemented yet)
+    if(target != nullptr && (target->color == from.pieceOccupied->color || target->type == 'K')) return false;
+
+    int dRow = abs(from.row - row);
+    int dCol = abs(from.col - col);
+
+    switch(from.pieceOccupied->type) {
+        case 'Q': return dRow == 0 || dCol == 0 || dRow == dCol;
+        case 'R': return dRow == 0 || dCol == 0;
+        case 'B': return dRow == dCol;
+        case 'N': return (dRow == 1 && dCol == 2) || (dRow == 2 && dCol == 1);
+        case 'P': return from.row - row <= 2;   // TODO(rules): direction, diagonal captures, blocking
+        case 'K': return dRow <= 1 && dCol <= 1;
 	// check for invalid cells
 	if (row < 0 || row >= 8 || col < 0 || col >= 8)
     return;
@@ -204,80 +252,62 @@ void ChessBoard::move(Cell &currentCell, int row, int col) {
         //board[row][col].pieceOccupied = currentCell.pieceOccupied;
         //currentCell.pieceOccupied = nullptr;
     }
-    //cell is occupied, not the king and black
-    else if(board[row][col].pieceOccupied->type != 'K') {
-        // Queen movement
-        start:
-        if(currentCell.pieceOccupied->type == 'Q') {
-            // moving along rows
-            if(dRow == 0) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-            // moving along files
-            else if(dCol == 0) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-            // diagonal movement
-            else if(dRow == dCol) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
-        // Rook movement
-        else if(currentCell.pieceOccupied->type == 'R') {
-            // moving along rows
-            if(dRow == 0) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-            // moving along files
-            else if(dCol == 0) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
-        // Bishop movement
-        else if(currentCell.pieceOccupied->type == 'B') {
-            // diagonal movement
-            if(dRow == dCol) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
-        // Knight movement
-        else if(currentCell.pieceOccupied->type == 'N') {
-            if((dRow == 1 && dCol == 2) || (dRow == 2 && dCol == 1)) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
-        // Pawn movement
-        else if(currentCell.pieceOccupied->type == 'P') {
-            if(currentCell.row - row <= 2) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }   
-        // King movement
-        else if(currentCell.pieceOccupied->type == 'K') {
-            if(dRow <= 1 && dCol <= 1) {
-                board[row][col].pieceOccupied = currentCell.pieceOccupied;
-                currentCell.pieceOccupied = nullptr;
-            }
-        }
+    return false;
+}
+
+void ChessBoard::applyMove(Cell &from, int row, int col) {
+    board[row][col].pieceOccupied = from.pieceOccupied;
+    from.pieceOccupied = nullptr;
+}
+
+// Checks a move for 'color' without making it.
+bool ChessBoard::isLegalMove(int fromRow, int fromCol, int toRow, int toCol, int color, string &error) const {
+    if(fromRow < 0 || fromRow >= 8 || fromCol < 0 || fromCol >= 8 ||
+       toRow < 0 || toRow >= 8 || toCol < 0 || toCol >= 8) {
+        error = "that square is off the board";
+        return false;
     }
+    if(color != currentTurn) {
+        error = "it is not that player's turn";
+        return false;
+    }
+
+    const Cell &from = board[fromRow][fromCol];
+    if(from.pieceOccupied == nullptr) {
+        error = "there is no piece on that square";
+        return false;
+    }
+    if(from.pieceOccupied->color != color) {
+        error = "that piece belongs to the other player";
+        return false;
+    }
+    if(fromRow == toRow && fromCol == toCol) {
+        error = "the piece has to move";
+        return false;
+    }
+    if(!pieceCanReach(from, toRow, toCol)) {
+        error = "that piece cannot move there";
+        return false;
+    }
+    return true;
+}
+
+// Checks a move, makes it, and passes the turn. Returns false (and changes nothing) if it is refused.
+bool ChessBoard::tryMove(int fromRow, int fromCol, int toRow, int toCol, int color, string &error) {
+    if(!isLegalMove(fromRow, fromCol, toRow, toCol, color, error)) return false;
+
+    applyMove(board[fromRow][fromCol], toRow, toCol);
+    currentTurn = 1 - currentTurn;
+    return true;
 }
 
 void ChessBoard::play() {
     (*this).welcome();
     (*this).display();
-    
+
     char input;
-    string moveInput, turn;
+    string moveInput, turn, error;
     int moveInt, toRank, toFile, fromRank, fromFile;
-    int turnCounter = 0;
     bool gameStatus = true;
     while(gameStatus) {
 
@@ -286,6 +316,7 @@ void ChessBoard::play() {
 
         cout << turn << ", what would you like to do? ";
         cin >> input;
+        if(!cin) return;   // keyboard closed (Ctrl-D): stop instead of looping forever
 
         switch(input) {
             case 'q':
@@ -305,7 +336,7 @@ void ChessBoard::play() {
 
                 cout << "Enter your move in chess notation: ";
                 cin >> moveInput;
-                
+
                 //code to check if the string is valid
 
                 //convert string to move
@@ -320,9 +351,7 @@ void ChessBoard::play() {
                 (*this).display();
                 break;
         }
-        turnCounter++;
     }
-
 }
 
 void ChessBoard::checkBoard() {
