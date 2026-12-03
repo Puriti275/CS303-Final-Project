@@ -19,6 +19,25 @@ static string trim(const string &s) {
     return s.substr(first, last - first);
 }
 
+// stop at enter so the name doesnt get mixed up with the first move (pmyers)
+bool readNickname(string &name) {
+    int i = 1;
+    while(i == 1) {
+        cout << "Your scoreboard nickname: " << flush;
+        name.clear();
+        char ch;
+        while(i == 1) {
+            ssize_t n = read(STDIN_FILENO, &ch, 1);
+            if(n < 0 && errno == EINTR) continue;
+            if(n <= 0) return false;
+            if(ch == '\n') break;
+            name += ch;
+        }
+        name = trim(name);
+        return true;
+    }
+}
+
 static string lowerCase(string s) {
     for(size_t i = 0; i < s.size(); i++) s[i] = static_cast<char>(tolower(static_cast<unsigned char>(s[i])));
     return s;
@@ -37,7 +56,7 @@ int NetGame::opponentColor() const {
 // poll() sleeps until the keyboard OR the socket has something. That is what lets
 // resign work any time, and lets us notice a dropped connection while it is the other player's turn.
 
-void NetGame::run() {
+NetGame::Result NetGame::run() {
     cout << "\nYou are " << ChessBoard::colorName(myColor) << ". White moves first.\n";
     showHelp();
     board.display();
@@ -67,11 +86,13 @@ void NetGame::run() {
         if(fds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
             RecvStatus got = conn.readAvailable();
             if(got == RECV_CLOSED) {
+                result = OPPONENT_LEFT;
                 note("Your opponent disconnected.");
                 over = true;
                 break;
             }
             if(got == RECV_ERROR) {
+                result = OPPONENT_LEFT;
                 note("The connection failed.");
                 over = true;
                 break;
@@ -106,6 +127,7 @@ void NetGame::run() {
 
     if(promptShown) cout << "\n";
     cout << "Thanks for playing!\n";
+    return result;
 }
 
 // One recv() can deliver several lines (or half of one), so handle every COMPLETE line that is
@@ -173,6 +195,7 @@ void NetGame::tryMyMove(const string &moveText) {
     }
 
     if(!conn.sendLine("MOVE " + moveText)) {
+        result = OPPONENT_LEFT;
         note("Lost the connection while sending your move.");
         over = true;
         return;
@@ -188,6 +211,7 @@ void NetGame::sendResign() {
         return;
     }
     if(!conn.sendLine("RESIGN")) {
+        result = OPPONENT_LEFT;
         note("Lost the connection.");
         over = true;
         return;
@@ -249,6 +273,7 @@ void NetGame::onMove(const Message &msg) {
 
 void NetGame::onResign() {
     conn.sendLine("OK");
+    result = pending == RESIGN_REQUEST ? BOTH_RESIGNED : OPPONENT_RESIGNED;
     if(pending == RESIGN_REQUEST) note("You both resigned at the same moment. Call it a draw.");
     else note("Your opponent resigned. You win!");
     over = true;
@@ -273,6 +298,7 @@ void NetGame::onOk() {
     }
     else if(pending == RESIGN_REQUEST) {
         pending = NOTHING;
+        result = RESIGNED;
         note("You resigned.");
         over = true;
     }
