@@ -8,6 +8,8 @@
 
 using namespace std;
 
+bool readNickname(string &name);
+
 // One networked game from one player's point of view: a board, a connection to the
 // opponent, and the loop that watches the keyboard and the socket at the same time.
 // Both programs (chess_server and chess_client) hand it a connected socket after the handshake.
@@ -15,7 +17,8 @@ class NetGame {
     public:
 
         NetGame(Connection &connection, int myColor);
-        void run();                          // returns when the game is over or someone disconnects
+        enum Result { LEFT, OPPONENT_LEFT, RESIGNED, OPPONENT_RESIGNED, BOTH_RESIGNED };
+        Result run();                          // returns when the game is over or someone disconnects
 
     private:
 
@@ -25,6 +28,7 @@ class NetGame {
         ChessBoard board;
         Connection &conn;
         int myColor;                         // 0 = white, 1 = black
+        Result result = LEFT;
         bool over;                           // the game ended or the connection is gone
         bool promptShown;
         Pending pending;
