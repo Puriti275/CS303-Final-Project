@@ -53,6 +53,25 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    // send the name if the server needs it (pmyers)
+    if(line == "NICK") {
+        string name;
+        if(!readNickname(name)){
+          return 1;
+        }
+        if(!conn.sendLine("NICK :" + name)){
+          return 1;
+        }
+    }
+
+    if((line == "NICK") || (line == "WAIT")) {
+        cout << "Waiting for the host to finish scoreboard setup...\n" << flush;
+        if(conn.recvLine(line, -1) != RECV_OK) {
+            cerr << "The host could not start the game.\n";
+            return 1;
+        }
+    }
+
     Message reply;
     if(!parseMessage(line, reply)) {
         cerr << "The host sent something that is not part of the chess protocol.\n";
@@ -69,6 +88,20 @@ int main(int argc, char **argv) {
     }
 
     int myColor = (reply.params[0] == "white") ? 0 : 1;
+
+    // get the name and score for each player (pmyers)
+    cout << "\nScoreboard\n";
+    for(int i = 0; i < 2; i++) {
+        string name, score;
+        if(conn.recvLine(name, HANDSHAKE_TIMEOUT_MS) != RECV_OK){
+          return 1;
+        }
+        if(conn.recvLine(score, HANDSHAKE_TIMEOUT_MS) != RECV_OK){
+          return 1;
+        }
+
+        cout << name << score << "\n";
+    }
 
     NetGame game(conn, myColor);
     game.run();
