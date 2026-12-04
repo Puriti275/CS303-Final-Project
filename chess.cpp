@@ -246,7 +246,7 @@ bool ChessBoard::pieceCanReach(const Cell &from, int row, int col) const {
                 return true;
             }
         }
-            if (dRow == 1 && dCol == 1 && target != nullptr && target->color != from.pieceOccupied->color) {
+            if (row == from.row + direction && target != nullptr && target->color != from.pieceOccupied->color) {
                 return true; // capture diagonally
             }
             return false; // all other pawn moves are illegal
