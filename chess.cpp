@@ -217,10 +217,75 @@ bool ChessBoard::pieceCanReach(const Cell &from, int row, int col) const {
     int dCol = abs(from.col - col);
 
     switch(from.pieceOccupied->type) {
-        case 'Q': return dRow == 0 && dCol == 0 && dRow == dCol;
-        case 'R': if (dRow == 0 || dCol == 0) return true;
-                 return false;
-        case 'B': return dRow == dCol;
+        case 'Q': {
+        if (dRow != 0 && dCol != 0 && dRow != dCol) return false;
+        int rowStep = 0;
+        int colStep = 0;
+
+        if (row > from.row) rowStep = 1; 
+        else if (row < from.row) rowStep = -1;
+        if (col > from.col) colStep = 1;
+        else if (col < from.col) colStep = -1;
+
+        int checkRow = from.row + rowStep;
+        int checkCol = from.col + colStep;
+        //check squares between the rook and the destiantion
+        while (checkRow != row || checkCol != col) {
+            if (board[checkRow][checkCol].pieceOccupied != nullptr) {
+                return false; //path is blocked
+            }
+            checkRow += rowStep;
+            checkCol += colStep;
+        }
+        return true;
+    }
+        case 'R': {
+        if (dRow != 0 && dCol != 0) return false;
+        
+        int rowStep = 0;
+        int colStep = 0;
+
+        if (row > from.row) rowStep = 1; 
+        else if (row < from.row) rowStep = -1;
+        if (col > from.col) colStep = 1;
+        else if (col < from.col) colStep = -1;
+
+        int checkRow = from.row + rowStep;
+        int checkCol = from.col + colStep;
+        //check squares between the rook and the destiantion
+        while (checkRow != row || checkCol != col) {
+            if (board[checkRow][checkCol].pieceOccupied != nullptr) {
+                return false; //path is blocked
+            }
+            checkRow += rowStep;
+            checkCol += colStep;
+        }
+        return true;
+    }
+        case 'B': {
+
+        if (dRow != dCol) return false;
+        int rowStep = 0;
+        int colStep = 0;
+
+        if (row > from.row) rowStep = 1; 
+        else if (row < from.row) rowStep = -1;
+        if (col > from.col) colStep = 1;
+        else if (col < from.col) colStep = -1;
+
+        int checkRow = from.row + rowStep;
+        int checkCol = from.col + colStep;
+        //check squares between the rook and the destiantion
+        while (checkRow != row || checkCol != col) {
+            if (board[checkRow][checkCol].pieceOccupied != nullptr) {
+                return false; //path is blocked
+            }
+            checkRow += rowStep;
+            checkCol += colStep;
+        }
+        return true;
+    }
+
         case 'N': return (dRow == 1 && dCol == 2) || (dRow == 2 && dCol == 1);
         case 'P': 
         int direction;
@@ -247,9 +312,9 @@ bool ChessBoard::pieceCanReach(const Cell &from, int row, int col) const {
             }
         }
             if (row == from.row + direction && target != nullptr && target->color != from.pieceOccupied->color) {
-                return true; // capture diagonally
+                return true; //capture diagonally
             }
-            return false; // all other pawn moves are illegal
+            return false; //all other pawn moves are illegal
         case 'K': return dRow <= 1 && dCol <= 1;
     }
     //check for pieeces that block the path of others
@@ -267,7 +332,7 @@ bool ChessBoard::pieceCanReach(const Cell &from, int row, int col) const {
         int checkCol = from.col + colStep;
         while (checkRow != row || checkCol != col) {
             if (board[checkRow][checkCol].pieceOccupied != nullptr) {
-                return false; // path is blocked
+                return false; //path is blocked
             }
             checkRow += rowStep;
             checkCol += colStep;
