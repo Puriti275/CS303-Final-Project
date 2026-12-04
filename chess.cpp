@@ -221,7 +221,30 @@ bool ChessBoard::pieceCanReach(const Cell &from, int row, int col) const {
         case 'R': return dRow == 0 || dCol == 0;
         case 'B': return dRow == dCol;
         case 'N': return (dRow == 1 && dCol == 2) || (dRow == 2 && dCol == 1);
-        case 'P': return from.row - row <= 2;   // TODO(rules): direction, diagonal captures, blocking
+        case 'P': 
+        int direction;
+        int startRow;
+
+        if(from.pieceOccupied->color == 0) { // white
+            direction = -1; // white pawns move up the board (decreasing row)
+            startRow = 6; // white pawns start on row 6 
+        } else {
+            direction = 1; 
+            startRow = 1; 
+        }
+
+        //move forward one square
+        if (col == from.col && row == from.row + direction && target == nullptr) {
+            return true;
+        }
+        //move forward two squares from starting position
+        if (col == from.col && row == from.row + 2 * direction && from.row == startRow && target == nullptr) {
+            // Check if the square in between is empty
+            int intermediateRow = from.row + direction;
+            if (board[intermediateRow][from.col].pieceOccupied == nullptr) {
+                return true;
+            }
+        }
         case 'K': return dRow <= 1 && dCol <= 1;
     }
     return false;

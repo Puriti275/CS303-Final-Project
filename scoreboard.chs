@@ -1,0 +1,5 @@
+Host: Joy1
+Guest: Joy2
+W = win, L = loss, R = resignation (loss), D = draw by mutual resignation
+Game         Host Guest
+Game started  R    W
