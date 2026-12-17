@@ -4,14 +4,14 @@
 |---|---|
 | Status | Working draft, implemented by `chess_server` and `chess_client` |
 | Version | 1 |
-| Date | 2026-11-30 |
-| Transport | TCP; the host picks the port (examples use 5000) |
+| Date | 2026-12-17 |
+| Transport | TCP; the host picks the port (examples use 5050) |
 | Encoding | UTF-8 text, one message per line |
 
 This document is the contract between the two programs. If the code and this
 document disagree, one of them has a bug. The protocol carries only what is needed
-to play chess: a handshake, moves, and resignation. There is no chat and there are no
-player names. Sections 3-5 are the bytes on the wire, 6-10 are behavior, and 11-13
+to play chess: a handshake, scoreboard names and records, moves, and resignation.
+There is no chat. Sections 3-5 are the bytes on the wire, 6-10 are behavior, and 11-13
 are constraints and evolution.
 
 ## Contents
@@ -44,11 +44,11 @@ its own copy of the board, and the protocol keeps the two copies identical.
 - Both boards always agree, even when a move is rejected.
 - Text a human can read and type, so the host can be tested with `nc` before the
   guest program exists.
-- The chess rules can change (blocking, pawn moves, check, ...) without changing
+- The chess rules can change (castling, promotion, check, ...) without changing
   the protocol. The protocol carries squares, not rules.
 
 **Non-goals for version 1**
-- Chat, player names, draw offers, clocks, move history, spectators.
+- Chat, draw offers, clocks, move history, spectators.
 - Encryption or accounts.
 - Reconnecting to a game in progress.
 - Detecting check or checkmate (the rules code does not do this yet).
@@ -61,8 +61,10 @@ its own copy of the board, and the protocol keeps the two copies identical.
 | Guest | The program that connects (`chess_client`). |
 | Color | `white` or `black`. White moves first. The host chooses its own color at startup, and the guest gets the other one. |
 | Square | A file `a`-`h` and a rank `1`-`8`, written like `e7`, as labeled on the board that `display()` prints. |
-| Request | A message that must be answered exactly once: `HELLO`, `MOVE`, `RESIGN`. |
-| Reply | The answer to a request: `WELCOME`, `OK`, `ERR`. |
+| Request | A message that must be answered exactly once: `HELLO`, `NICK` (from the host), `MOVE`, `RESIGN`. |
+| Reply | The answer to a request: `WELCOME`, `NICK :<name>` (from the guest), `OK`, `ERR`. |
+| Notice | A message that is not answered: `WAIT`. |
+| Scoreboard | The two nicknames and past results, which the host keeps in `scoreboard.chs`. |
 
 Host and guest only differ during the handshake. Once the game starts the two
 programs are equals: either one can send any message that is legal at that moment.
@@ -118,7 +120,11 @@ Parsing:
 
 Verbs are case-sensitive. `MOVE e2e4` is verb `MOVE` with one param. `ERR 422
 ILLEGAL_MOVE :no piece there` is verb `ERR` with two params and the trailing text
-`no piece there`. Trailing text is only used by `ERR`.
+`no piece there`. Trailing text is used by `ERR` and by the guest's `NICK`.
+
+**Exception:** the four scoreboard lines that follow `WELCOME` (section 7.2) are plain
+text for display. They use the framing in section 4 but not this syntax, and the guest
+does not parse them.
 
 ## 6. Lifecycle and States
 
@@ -127,7 +133,10 @@ ILLEGAL_MOVE :no piece there` is verb `ERR` with two params and the trailing tex
    listen, accept  <------ TCP connect -------  connect
                    <------- HELLO 1 ---------   (HELLO_SENT)
    (AWAIT_HELLO)
+   ------- NICK or WAIT --------------->        only if a name is missing
+                   <------ NICK :<name> ------  only if asked with NICK
    ------- WELCOME <color> ------------>
+   ------- 4 scoreboard lines --------->
    PLAYING                                      PLAYING
         ...  MOVE / OK / ERR, RESIGN  ...
    OVER                                         OVER
@@ -136,12 +145,16 @@ ILLEGAL_MOVE :no piece there` is verb `ERR` with two params and the trailing tex
 | Message | During the handshake | While PLAYING |
 |---|---|---|
 | `HELLO` | The first message, guest to host | `ERR 401 WRONG_STATE` |
-| `WELCOME` | The host's reply to `HELLO` | Ignored |
+| `NICK` | Host to guest after `HELLO`, then the guest's answer | `ERR 400 MALFORMED` |
+| `WAIT` | Host to guest after `HELLO` | `ERR 400 MALFORMED` |
+| `WELCOME` | The host's reply to `HELLO`, after any names are collected | Ignored |
 | `MOVE` | `ERR 401 WRONG_STATE` and the host closes | Only from the player whose turn it is |
 | `RESIGN` | `ERR 401 WRONG_STATE` and the host closes | Allowed at any time |
 
-- A known message used at the wrong time gets `401 WRONG_STATE`. An unknown verb
-  gets `400 MALFORMED`.
+- While the host waits for `HELLO`, any other well-formed message gets
+  `401 WRONG_STATE`, even if its verb is unknown.
+- While PLAYING, `HELLO` gets `401 WRONG_STATE`. An unknown verb gets `400 MALFORMED`,
+  and so do `NICK` and `WAIT`, which only mean something during the handshake.
 - The game is OVER after a `RESIGN` is answered, or when the connection closes.
   Both programs then exit.
 
@@ -151,7 +164,10 @@ ILLEGAL_MOVE :no piece there` is verb `ERR` with two params and the trailing tex
 
 | Message | Sent by | Kind | Answered by |
 |---|---|---|---|
-| `HELLO <version>` | guest | request | `WELCOME` or `ERR` |
+| `HELLO <version>` | guest | request | `WELCOME` or `ERR`, sometimes after `NICK` or `WAIT` |
+| `NICK` | host | request | `NICK :<name>` |
+| `NICK :<name>` | guest | reply | nothing |
+| `WAIT` | host | notice | nothing |
 | `WELCOME <color>` | host | reply | nothing |
 | `MOVE <from><to>` | the player to move | request | `OK` or `ERR` |
 | `RESIGN` | either | request | `OK` |
@@ -171,10 +187,29 @@ needs no ID: the next `OK` or `ERR` belongs to it.
 ```
 Direction : guest -> host, the first message on the connection
 Syntax    : HELLO <version>
-Reply     : WELCOME <color>
+Reply     : WELCOME <color>, after NICK or WAIT if the scoreboard needs a name
 Errors    : 426 VERSION_UNSUPPORTED (fatal), 400 MALFORMED, 401 WRONG_STATE
 ```
 `<version>` is `1`. The host closes after any error here.
+
+**NICK**
+```
+Direction : host -> guest, then guest -> host
+Syntax    : NICK                     the host asks for a scoreboard nickname
+            NICK :<name>             the guest answers
+```
+The host sends `NICK` only if `scoreboard.chs` has no guest name yet. The name is
+trailing text, so it may contain spaces, but it MUST NOT be blank. If the answer is
+missing or invalid, the host closes the connection without sending an `ERR`.
+
+**WAIT**
+```
+Direction : host -> guest
+Syntax    : WAIT
+```
+The host already has the guest's name but not its own, so the guest waits while the
+host types it. If both names are missing the host sends `NICK`, not `WAIT`. If both are
+known it sends neither.
 
 **WELCOME**
 ```
@@ -183,6 +218,18 @@ Syntax    : WELCOME <color>
 ```
 `<color>` is the GUEST's color (`white` or `black`), so the host's color is the other
 one.
+
+**Scoreboard lines**
+
+Right after `WELCOME` the host always sends four lines, in this order:
+```
+Host: <name>
+  wins <n>  losses <n>  resignations <n>
+Guest: <name>
+  wins <n>  losses <n>  resignations <n>
+```
+The guest prints them and sends no answer. The numbers are totals from before this
+game. Play starts after the fourth line.
 
 ### 7.3 Playing
 
@@ -212,6 +259,11 @@ Reply     : OK        (the sender lost; the game is over)
 ```
 If both players resign at the same moment, each answers `OK` and the game is a
 draw.
+
+**Recording the result.** The host writes each result to `scoreboard.chs`, and nothing
+about it is sent. A resignation counts as a loss for the player who resigned, and so does
+leaving. If both players resign at the same moment, it is recorded as a draw. The guest
+sees the new totals the next time it connects.
 
 ### 7.4 Generic replies
 
@@ -249,8 +301,8 @@ and may change.
 
 | Code | Name | Meaning | Fatal |
 |---|---|---|---|
-| 400 | MALFORMED | The line could not be parsed, the verb is unknown, or a field is invalid | no |
-| 401 | WRONG_STATE | A known message at the wrong time | no |
+| 400 | MALFORMED | The line could not be parsed, the verb is unknown, or a field is invalid | during the handshake |
+| 401 | WRONG_STATE | A message at the wrong time | during the handshake |
 | 403 | NOT_YOUR_TURN | A `MOVE` from the player who is not to move | no |
 | 409 | GAME_OVER | A `MOVE` after the game ended | no |
 | 413 | TOO_LONG | A line over 256 bytes | yes |
@@ -265,7 +317,10 @@ what it was meant to be.
 ## 10. Timeouts and Disconnects
 
 - **Handshake:** the host waits 10 seconds for `HELLO`; if nothing arrives it just
-  closes the connection. The guest waits 10 seconds for `WELCOME`.
+  closes the connection. The guest waits 10 seconds for the host's first answer, and 10
+  seconds for each scoreboard line.
+- **Nicknames:** no limit. After `NICK` or `WAIT`, both programs wait as long as the
+  players take to type.
 - **Thinking time:** none. Version 1 has no move clock.
 - **Keepalive:** none. A connection that dies silently (a pulled cable, say) is only
   noticed when TCP gives up.
@@ -281,7 +336,8 @@ what it was meant to be.
 |---|---|
 | Line length | At most 256 bytes including the LF |
 | `MOVE` text | Exactly 4 characters: `[a-h][1-8][a-h][1-8]`, lowercase |
-| Control characters | Any byte below `0x20` or equal to `0x7f` makes the whole line malformed |
+| Nickname | Not blank, and no control characters. `NICK :<name>` must fit in one line, so at most 249 bytes |
+| Control characters | Any byte below `0x20` or equal to `0x7f` makes the whole line malformed (scoreboard lines are not checked) |
 | Outstanding requests | At most 1 per player |
 
 A program MUST validate every field of every message before acting on it, and a
@@ -297,8 +353,13 @@ validated too: the program never sends a `MOVE` it already knows is illegal.
   independently. A modified client can still stall or disconnect.
 - **Untrusted input.** Everything from the network is hostile until validated:
   lengths, characters, squares, and counts.
-- **Terminal safety.** Control characters are rejected in every line, so a message
+- **Terminal safety.** Control characters are rejected in every message, so a message
   cannot move the cursor or recolor the other player's terminal.
+- **Known gap: scoreboard lines.** The guest prints the four scoreboard lines without
+  checking them for control characters, so a modified host could send terminal escape
+  sequences there. The guest should check them the same way as messages.
+- **Nicknames are not identities.** The host keeps one host name and one guest name and
+  reuses them for whoever connects.
 - **Memory.** Lines are capped at 256 bytes and the buffer is checked before more
   is read, so a sender cannot make the receiver store an unbounded line.
 
@@ -308,6 +369,10 @@ validated too: the program never sends a `MOVE` it already knows is illegal.
   `ERR 426 VERSION_UNSUPPORTED :supported: 1` and closes.
 - Any new message type, and any change to an existing message, needs a new version
   number.
+- **Exception:** `NICK`, `WAIT` and the scoreboard lines were added without changing the
+  number, so the programs still send `HELLO 1`. Builds from before and after the
+  scoreboard do not work together, and the version check cannot tell them apart. Both
+  players must use the same build.
 - Reserved for later versions: a fifth character on `MOVE` for pawn promotion
   (`e7e8q`), and a `GAMEOVER` notice for checkmate and stalemate. In version 1,
   a five-character `MOVE` is `400 MALFORMED`.
@@ -317,11 +382,18 @@ validated too: the program never sends a `MOVE` it already knows is illegal.
 ### 14.1 A short game
 
 This was captured from a real run of `chess_server` and `chess_client`, as a proxy
-saw it. The host plays white; the guest plays black.
+saw it. The host plays white; the guest plays black. It is their first game, so the host
+asks for a nickname.
 
 ```
 Guest  HELLO 1
+Host   NICK                      no guest name saved yet
+Guest  NICK :Beta
 Host   WELCOME black
+Host   Host: Alpha               four scoreboard lines
+Host     wins 0  losses 0  resignations 0
+Host   Guest: Beta
+Host     wins 0  losses 0  resignations 0
 Host   MOVE e2e4                 white moves first
 Guest  OK
 Guest  MOVE e7e5
@@ -331,6 +403,9 @@ Guest  OK
 Guest  RESIGN
 Host   OK                        game over
 ```
+
+In the next game the names are already saved, so `WELCOME black` comes straight after
+`HELLO 1`.
 
 ### 14.2 Rejections
 
@@ -368,14 +443,15 @@ ERR 400 MALFORMED :unknown message
 ```
 CS303-Final-Project/
 ├── makefile                  builds everything; object files go in objects/
-├── .gitignore                objects/ and the built programs
+├── README.md                 how to build and play
 ├── CHESS_PROTOCOL.md         this document
+├── scoreboard.chs            player names and results, written by the host
 ├── main.cpp                  local one-keyboard game (ChessBoard::play)
 ├── chess.h / chess.cpp       the board and the rules
 ├── connection.h / .cpp       the socket and line framing
 ├── protocol.h / .cpp         parsing, error codes, limits
 ├── netgame.h / .cpp          the networked game loop
-├── chess_server.cpp          host entry point: listen, handshake, play
+├── chess_server.cpp          host entry point: listen, handshake, scoreboard, play
 ├── chess_client.cpp          guest entry point: connect, handshake, play
 └── objects/                  created by make: all the .o files
 ```
@@ -386,7 +462,7 @@ CS303-Final-Project/
 | `protocol.h/.cpp` | Parsing (section 5), error codes (section 9), version and timeout constants. Knows nothing about sockets. |
 | `chess.h/.cpp` | The board and the rules. `isLegalMove` and `tryMove` are the only rules entry points. Knows nothing about sockets. |
 | `netgame.h/.cpp` | The game loop: reads the keyboard and the socket together, sends and answers messages (sections 7-8, 10). |
-| `chess_server.cpp`, `chess_client.cpp` | The handshake (section 7.2), then hand off to `NetGame`. |
+| `chess_server.cpp`, `chess_client.cpp` | The handshake and scoreboard (section 7.2), then hand off to `NetGame`. The server also reads and writes `scoreboard.chs`. |
 | `main.cpp` | The original local game. It does not use the network. |
 
 Because the rules and the network never touch each other, one person can improve
@@ -403,12 +479,13 @@ make clean                             # removes objects/ and the three programs
 ./chess_server <port> [white|black]    # host; plays white unless told otherwise
 ./chess_client <host> <port>           # guest; gets the other color
 
-./chess_server 5000 white              # terminal 1
-./chess_client 127.0.0.1 5000          # terminal 2 (use the host's IP across machines)
+./chess_server 5050 white              # terminal 1
+./chess_client 127.0.0.1 5050          # terminal 2 (use the host's IP across machines)
 ```
 
 The host waits for one guest. White moves first, and the host's color is chosen with
-the optional second argument. Neither program takes a name.
+the optional second argument. Nicknames are not arguments: each program asks for one if
+`scoreboard.chs` does not have it yet. Delete that file to start with new names.
 
 **What goes in `<host>`.** It is the address of the HOST's computer as the guest can
 reach it, and it is not a name or a color. When `chess_server` starts it prints
@@ -423,7 +500,8 @@ and the host sends one of those to the guest. Which one depends on where the gue
 
 Notes for the host:
 - Give the guest the port too. It is the number you passed to `chess_server`.
-  Pick one above 1024, such as 5000.
+  Pick one above 1024, such as 5050. Avoid 5000 and 7000 on macOS, where AirPlay uses
+  them.
 - Local addresses change between networks. Re-read the list each time you start.
 - If the server prints several addresses, use the one on your Wi-Fi or Ethernet
   interface (often `wlan0`, `en0` or `eth0`). Ignore `docker0` and `lo`.
@@ -450,13 +528,15 @@ Notes for the host:
 ### 15.4 Trying the host by hand
 
 ```
-./chess_server 5000 white              # terminal 1
-nc 127.0.0.1 5000                      # terminal 2, then type:  HELLO 1
+./chess_server 5050 white              # terminal 1
+nc 127.0.0.1 5050                      # terminal 2, then type:  HELLO 1
 ```
+
+If the host answers `NICK`, type `NICK :Beta`, then enter the host's name in terminal 1.
 
 ## 16. Not in Version 1
 
-- Chat and player names.
+- Chat.
 - Draw offers and acceptance (a request with a yes/no reply).
 - Castling, en passant, promotion, check and checkmate, and the `GAMEOVER` notice
   that would report them.
@@ -464,3 +544,4 @@ nc 127.0.0.1 5000                      # terminal 2, then type:  HELLO 1
 - Reconnecting, move history, and a way to resynchronize boards after a bug (sending
   the whole position in one message would be the usual approach).
 - Message IDs, which would let several requests be outstanding at once.
+
